@@ -260,7 +260,13 @@
       return '<div class="bondc ' + (BOND_CLS[m.bond] || '') + '">' + (p ? face(fPeer(p)) : '') + '<div><b>' + esc(p ? p.name : '') + '</b><i class="chip">' + esc(bits[0]) + '</i><p>' + esc(m.text) + '</p>' + (bits[1] ? '<small>' + esc(bits.slice(1).join('：')) + '</small>' : '') + '</div></div>'; }
     return '<div class="nar' + (m.big ? ' big' : '') + '">' + esc(m.text) + (m.tag ? '<span class="t">' + fx(m.tag) + '</span>' : '') + '</div>';
   }
+  /** 家里人、对象的私信: 单独一张小卡片，不和课题组群里的人混在一起。 */
+  function privLine(m) {
+    const body = V.waitFlavor ? '<span class="busy-dots"><i></i><i></i><i></i></span>' : esc(m.text);
+    return '<div class="pmsg"><div class="ph"><i>' + esc(m.who.charAt(0)) + '</i><b>' + esc(m.who) + '</b><span>发来一条私信</span></div><p>' + body + '</p>' + (m.tag ? '<small>' + fx(m.tag) + '</small>' : '') + '</div>';
+  }
   function line(m) {
+    if (m.kind === 'private') return privLine(m);
     const bondBits = m.kind === 'bond' && m.who !== '旁白' ? String(m.tag || '').split('：') : null;
     const tag = bondBits ? '<div class="t ' + (BOND_CLS[m.bond] || '') + '"><i class="chip">' + esc(bondBits[0]) + '</i>' + esc(bondBits.slice(1).join('：')) + '</div>' : m.tag ? '<div class="t">' + fx(m.tag) + '</div>' : '';
     if (m.who === '旁白') return narr(m);

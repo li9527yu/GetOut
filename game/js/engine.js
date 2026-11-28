@@ -784,6 +784,11 @@
       .filter((m) => m && m.who === '导师' && typeof m.text === 'string').map((m) => m.text.slice(0, 60));
     s.mentorSaid = (s.mentorSaid || []).concat(got.filter((x) => (s.mentorSaid || []).indexOf(x) < 0)).slice(-8);
   }
+  /** 家里人、对象发来的私信: 不进课题组群，单独显示成一条私信提醒，标上是哪个词条带来的。 */
+  function privateMsg(s, c, who, trait, why) {
+    c.msgs.push({ who, text: fresh(s, C.lines.family[who]), tag: '词条「' + trait + '」：' + why, kind: 'private', trait });
+    noteSaid(s, c.msgs[c.msgs.length - 1].text);
+  }
   function beginTurn(s) {
     const t = s.t, stage = stageOf(s);
     keepMentorSaid(s, s.cur);
@@ -824,14 +829,14 @@
     else {
       ap = s.ap + (has(s, '夜猫子') && stage >= 2 ? 1 : 0);
       const y = t % 8;
-      if (has(s, '家里老大') && y === 5) { ap -= 1; s.san += 10; say('家里', '你回了趟家。弟弟的家长会是你去开的。', '精力 −1，SAN +10'); }
-      if (has(s, '异地恋') && y === 5) { ap -= 1; s.san += 25; say('旁白', '你坐了六个小时的车，见了一面。', '精力 −1，SAN +25', 'rule'); }
+      if (has(s, '家里老大') && y === 5) { ap -= 1; s.san += 10; say('旁白', fresh(s, C.lines.family.回家), '词条「家里老大」：每学年回家一趟。精力 −1，SAN +10', 'life'); }
+      if (has(s, '异地恋') && y === 5) { ap -= 1; s.san += 25; say('旁白', '你坐了六个小时的车，见了一面。', '词条「异地恋」：精力 −1，SAN +25', 'life'); }
       if (stage === 0 && s.nao < P.courseFreeNao) { ap -= P.courseAp; c.course = true; }
-      if (has(s, '健身习惯') && y === 7) { ap -= 1; say('旁白', '健身卡快到期了，你去了一趟。', '精力 −1', 'rule'); }
-      if (has(s, '有对象') && y === 2) { ap -= 1; s.san += 10; say('对象', '这周末总该有空了吧？', '精力 −1，SAN +10'); }
+      if (has(s, '健身习惯') && y === 7) { ap -= 1; say('旁白', '健身卡快到期了，你去了一趟。', '词条「健身习惯」：精力 −1', 'rule'); }
+      if (has(s, '有对象') && y === 2) { ap -= 1; s.san += 10; privateMsg(s, c, '对象', '有对象', '这周末陪对象，精力 −1，SAN +10'); }
       if (s.san < P.sanLow) { ap -= 1; c.lostControl = true; say('旁白', '你在工位上坐了一下午，回过神来天已经黑了。', '精力 −1', 'rule'); }
       ap = Math.max(0, ap);
-      if (ap > 0 && has(s, '拖延症') && rnd() < 0.15) { forced = 1; say('旁白', '你打算先刷五分钟手机。', '1 点精力自动摆烂', 'rule'); }
+      if (ap > 0 && has(s, '拖延症') && rnd() < 0.15) { forced = 1; say('旁白', '你打算先刷五分钟手机。', '词条「拖延症」：1 点精力自动摆烂', 'rule'); }
       ap -= forced;
     }
     s.san = Math.min(s.sanMax, s.san);
@@ -922,8 +927,8 @@
       }
     }
     see(s, P.seenPerTurn * (6 - s.mentor.renpin));
-    if (has(s, '体制内父母') && s.goal !== '考公' && t % 4 === 1) say('妈', '你王阿姨家孩子考上了，单位就在家门口。你再想想？', 'SAN −3');
-    if (has(s, '养猫') && t % 8 === 4) say('旁白', '猫吐了。宠物医院的账单比你的补助高。', 'SAN −6', 'rule');
+    if (has(s, '体制内父母') && s.goal !== '考公' && t % 4 === 1) privateMsg(s, c, '妈', '体制内父母', '不考公就会被催，SAN −3');
+    if (has(s, '养猫') && t % 8 === 4) say('旁白', '猫吐了。宠物医院的账单比你的补助高。', '词条「养猫」：SAN −6', 'rule');
     if (t === P.tps && peerBySlot(s, '师弟') && !s.flags.junior_intro) {
       s.flags.junior_intro = true;
       say('师弟', '大家好，我是新来的。以后请多关照！老师说有不懂的就问各位。', '组里多了一个人');
@@ -1345,6 +1350,8 @@
     w.需要朋友圈 = s.t % 4 === 3;
     const d = c.msgs.find((x) => x.dispatch); w.派活原话 = d ? d.text : null;
     // 同门在群里说的每一句都交给模型写。闲聊随便换；带着事的（交代规矩、认人、还人情）只换说法，意思不能变
+    const pv = c.msgs.filter((x) => x.kind === 'private');
+    if (pv.length) w.私信 = pv.map((x, i) => ({ 编号: i + 1, 谁发的: x.who, 因为萝卜的词条: x.trait + '（' + (C.traitDesc[x.trait] || '') + '）', 底稿: x.text }));
     w.群里说话的人 = peerMsgs(s, c).map((x, i) => ({ 编号: i + 1, 位置: x.chatter || x.who, 状态: x.mood || '正常', 底稿: x.text, 要求: x.ask || (x.chatter ? '换一句写' : '意思必须和底稿一样，只换成他的说法') }));
     w.这周群里已经出现的事 = c.msgs.filter((x) => !x.dispatch && x.who === '导师').slice(-3).map((x) => x.who + '：' + x.text);
     w.最近说过的话 = (s.said || []).slice(-6);
@@ -1389,6 +1396,13 @@
       const ct = str(it && it.text, msg && !msg.chatter ? 70 : 44);
       if (!msg || !ct || !p || ct.indexOf(p.name) === 0 || (s.said || []).indexOf(ct.slice(0, 60)) >= 0) return;
       done.push(msg); msg.text = gearText(s, ct.replace(/^[“"「]|[”"」]$/g, '')); noteSaid(s, msg.text);
+    });
+    // 家里人、对象的私信: 按编号换
+    const pv = c.msgs.filter((x) => x.kind === 'private');
+    (Array.isArray(j.private) ? j.private : []).slice(0, 4).forEach((it) => {
+      const m = it && pv[Math.round(num(it.n)) - 1], t = str(it && it.text, 50);
+      if (!m || !t || t.length < 4 || /导师说|SAN|精力/.test(t) || (s.said || []).indexOf(t.slice(0, 60)) >= 0) return;
+      m.text = gearText(s, t.replace(/^[“"「]|[”"」]$/g, '')); noteSaid(s, m.text);
     });
     // 事件正文: 意思不变，换成这一局的说法。太短、太长、丢了数字的都不要
     const et = str(j.event, 200);
