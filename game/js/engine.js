@@ -123,6 +123,9 @@
 
   // ---------- 小工具 ----------
   const rnd = () => Math.random();
+  // 前几局用过的写法和派过的活。界面开局时用 setPast 塞进来，不进存档，用来让新的一局别写成上一局的样子
+  let PAST = { scenes: {}, tasks: [] };
+  function setPast(p) { PAST = { scenes: (p && p.scenes) || {}, tasks: (p && p.tasks) || [] }; }
   const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const wpick = (items, weights) => {
@@ -761,7 +764,8 @@
       text = (own || '') + (best.length ? '往届的人大多去了：' + best.map((g) => C.goalNames[g]).join('、') + '。' : '往届的人去哪了，没人说得清。');
     } else {
       const v = s.mentor[k], tier = v >= 4 ? 'hi' : v <= 2 ? 'lo' : 'mid';
-      const own = C.mentorReveal && C.mentorReveal[s.mentor.type] && C.mentorReveal[s.mentor.type][k];
+      const gen = s.intro && s.intro.reveal && s.intro.reveal[k];
+      const own = gen || (C.mentorReveal && C.mentorReveal[s.mentor.type] && C.mentorReveal[s.mentor.type][k]);
       text = own ? own + C.reveal[k][tier].split('。').pop() : C.reveal[k][tier];
     }
     if (lines) lines.push({ who: '档案', text: fill(s, text), tag: '导师档案 +1' });
@@ -770,7 +774,8 @@
     if (s.truth != null) return;
     const all = [0, 1, 2], fresh = all.filter((i) => s.knownTruths.indexOf(i) < 0);
     s.truth = pick(fresh.length ? fresh : all);
-    if (lines) lines.push({ who: '真相', text: C.mentors[s.origType === s.mentor.type ? s.mentor.type : s.origType].truths[s.truth], tag: '导师真相' });
+    const left = fresh.length - 1;
+    if (lines) lines.push({ who: '真相', text: C.mentors[s.origType === s.mentor.type ? s.mentor.type : s.origType].truths[s.truth], tag: !fresh.length ? '导师真相　这种导师的 3 个真相你都见过了' : left === 0 ? '导师真相　集齐了：这种导师的 3 个真相你都见过了' : '导师真相　这种导师还有 ' + left + ' 个真相没见过' });
   }
 
   // ---------- 回合开始 ----------
@@ -792,7 +797,14 @@
     if (s.noChores) { c.kinds = c.kinds.filter((k) => k !== '杂活'); c.demand = c.kinds.length; }   // 天龙人: 杂活不敢派给你
     c.tasks = [];                                           // 同一周不派两件一样的活
     const taskPool = (k) => { const col = collegeOf(s); return k === '科研' && col.sci ? C.tasks.科研.filter((x) => WET_TASKS.indexOf(x) < 0).concat(col.sci) : C.tasks[k]; };
-    c.kinds.forEach((k) => { const pool = taskPool(k), left = pool.filter((x) => c.tasks.indexOf(x) < 0); c.tasks.push(gearText(s, pick(left.length ? left : pool))); });
+    const early = s.t < 6, log = (s.taskLog = s.taskLog || []);
+    c.kinds.forEach((k) => {
+      const pool = taskPool(k), left = pool.filter((x) => c.tasks.indexOf(x) < 0 && !(early && log.indexOf(x) >= 0));
+      const fresh2 = early ? left.filter((x) => PAST.tasks.indexOf(x) < 0) : left;
+      const raw = pick(fresh2.length ? fresh2 : left.length ? left : pool);
+      if (early) log.push(raw);
+      c.tasks.push(gearText(s, raw));
+    });
   }
 
   /** 上一周导师在群里、事件里、结算里说出口的话，最多留 8 句。模型写他下一句话时要和这些口径一致、句式不重复。 */
@@ -963,7 +975,7 @@
         c.msgs[c.msgs.length - 1].dispatch = true;
       } else if (c.ap > 0) say('旁白', s.bargain > 0 ? '这周他没有找你。说好的。' : '这周群里很安静。', '派活 0 点', 'rule');
       if (c.winterOff) say('旁白', '快放假了，他少派了一点。', '', 'rule');
-      if (c.course) say('旁白', '这周有课。', '上课占掉 1 点精力', 'rule');
+      if (c.course) say('旁白', fresh(s, C.lines.course), '上课占掉 1 点精力', 'rule');
     }
     // 同门在群里的闲聊: 不用回应，但能看出他最近怎么样
     if (!c.lostTurn && t > 0) {
@@ -1382,11 +1394,24 @@
     w.这周群里已经出现的事 = c.msgs.filter((x) => !x.dispatch && x.who === '导师').slice(-3).map((x) => x.who + '：' + x.text);
     w.最近说过的话 = (s.said || []).slice(-6);
     // 预设事件的正文按这一局重说一遍；同门来私聊的头几句也是
-    if (eventRewritable(s)) w.这周的事件 = { 说话的人: c.event.speaker, 底稿: c.event.text, 萝卜能选的: c.event.options.map((o) => o.text) };
+    if (eventRewritable(s)) {
+      const col = collegeOf(s), things = (col.things || []).slice().sort(() => rnd() - 0.5).slice(0, 3);
+      w.这周的事件 = { 说话的人: c.event.speaker, 底稿: c.event.text, 萝卜能选的: c.event.options.map((o, i) => ({ 编号: i + 1, 口气: o.tone, 文字: o.text })),
+        选项也要重写: optsRewritable(s), 可以用上的东西: things, 以前几局写成过: (PAST.scenes[c.event.id] || []).slice(-3) };
+    }
+    // 规则带出来的旁白（有课、词条、生病……）: 意思不变，换个说法
+    const nar = c.msgs.filter((x) => x.who === '旁白' && x.kind && x.kind !== 'private' && !x.dispatch);
+    if (nar.length) w.旁白 = nar.slice(0, 4).map((x, i) => ({ 编号: i + 1, 底稿: x.text }));
     const pm = c.dm;
     if (pm && !pm.done && pm.round === 0) { const p = peerBySlot(s, pm.slot); w.私聊开场 = { 位置: pm.slot, 名字: p.name, 人设: p.persona, 压力: band(p.pressure, 50, 75), 和萝卜的关系: band(p.rel, 30, 60), 他记得的事: (p.mem || []).slice(-4),
       类型: { vent: '他来找萝卜吐槽', trap: '他已经被导师同化了，假装吐槽，其实在套萝卜的话', mad: '他已经发疯了，只说荒诞的胡话' }[pm.kind], 底稿: pm.kind === 'mad' ? pm.log.filter((m) => m.who === '他').map((m) => m.text) : null, 条数: pm.kind === 'mad' ? pm.log.length : '一到三条', 以前私聊聊过的: (s.dmPast || []).slice(-6) }; }
     return w;
+  }
+  /** 选项能不能跟着重写: 灰掉的、被同化后变成「好的老师」的那种不动。 */
+  function optsRewritable(s) {
+    const ev = s.cur && s.cur.event, e = ev && getEv(s, ev.id);
+    if (!e || s.assim >= P.assimGray || s.seen >= 75 || ev.options.some((o) => o.disabled)) return false;
+    return ev.options.length >= 2 && ev.options.length <= 4;
   }
   /** 这周的事件能不能让模型重说: 得是预设的（临场事件本来就是现写的），而且是人说的话或旁白，学院发的通知不动。 */
   function eventRewritable(s) {
@@ -1432,7 +1457,26 @@
     });
     // 事件正文: 意思不变，换成这一局的说法。太短、太长、丢了数字的都不要
     const et = str(j.event, 200);
-    if (et && eventRewritable(s)) { const base = c.event.text; if (et.length >= Math.min(8, base.length) && et.length <= Math.max(70, base.length * 1.8) && keepsNumbers(base, et) && et.indexOf('萝卜选') < 0) c.event.text = gearText(s, et.replace(/^[“"「]|[”"」]$/g, '')); }
+    if (et && eventRewritable(s)) {
+      const base = c.event.text, canOpts = optsRewritable(s);
+      // 选项跟着正文换: 条数对得上、每条都像话才换，一条不行就全不换
+      const os = Array.isArray(j.options) ? j.options.map((x) => (str(x && typeof x === 'object' ? x.text : x, 24) || '').replace(/^[“"「]|[”"」]$/g, '').trim()) : [];
+      const optsOk = canOpts && os.length === c.event.options.length && os.every((x) => x.length >= 2 && x.length <= 20 && !/萝卜|选项|怂|刚|歪/.test(x)) && new Set(os).size === os.length;
+      // 选项一起换了，正文里的数字和物件可以跟着变；选项没换，正文的数字一个都不能丢，免得和选项对不上
+      if (et.length >= Math.min(8, base.length) && et.length <= Math.max(80, base.length * 2) && (optsOk || keepsNumbers(base, et)) && et.indexOf('萝卜选') < 0 && et !== base) {
+        c.event.text = gearText(s, et.replace(/^[“"「]|[”"」]$/g, ''));
+        if (optsOk) c.event.options.forEach((o, i) => { o.text = gearText(s, os[i]); });
+        // 记下这一局是怎么写的，下一局同一件事别再这么写
+        s.sceneLog = s.sceneLog || {}; s.sceneLog[c.event.id] = c.event.text.slice(0, 50);
+      }
+    }
+    // 规则带出来的旁白: 按编号换。数字不能丢，不能写数值
+    const narr = c.msgs.filter((x) => x.who === '旁白' && x.kind && x.kind !== 'private' && !x.dispatch).slice(0, 4);
+    (Array.isArray(j.narr) ? j.narr : []).slice(0, 4).forEach((it) => {
+      const m = it && narr[Math.round(num(it.n)) - 1], t = (str(it && it.text, 50) || '').replace(/[*#`]+/g, '');
+      if (!m || !t || t.length < 4 || t.length > Math.max(40, m.text.length * 1.8) || !keepsNumbers(m.text, t) || /SAN|精力|好感|萝卜/.test(t) || (s.said || []).indexOf(t.slice(0, 60)) >= 0) return;
+      m.text = gearText(s, t.replace(/^[“"「]|[”"」]$/g, '')); noteSaid(s, m.text);
+    });
     // 私聊的头几句: 条数要对得上
     const dl = c.dm && !c.dm.done && c.dm.round === 0 ? c.dm.log.filter((m) => m.who === '他') : [], dn = Array.isArray(j.dm) ? j.dm.map((x) => (str(x, 70) || '').replace(/[*#`]+/g, '').trim()) : [];
     const dmP = dl.length ? peerBySlot(s, c.dm.slot) : null;
@@ -1614,13 +1658,16 @@
     const m = s.mentor, prof = C.mentors[m.type];
     return { 导师类型: m.type, 导师姓名: m.surname + m.given, 称呼: m.call, 数值: { push度: m.push, 资源: m.res, 放人度: m.fangren, 人品: m.renpin, 水平: m.level },
       专业背景: field(s), 参考: { 职称: prof.title, 研究方向: prof.dirs, 招生寄语: prof.motto, 学生评价: prof.review },
-      同门: s.peers.map((p) => ({ 位置: p.slot, 名字: p.name, 人设: p.persona, 参考: (C.personas[p.slot].find((x) => x.name === p.persona) || {}).line })) };
+      同门: s.peers.map((p) => ({ 位置: p.slot, 名字: p.name, 人设: p.persona, 参考: (C.personas[p.slot].find((x) => x.name === p.persona) || {}).line })),
+      底细: ['push', 'res', 'fangren', 'renpin', 'level'].reduce((o, k) => { const v = m[k], own = (C.mentorReveal[m.type] || {})[k]; o[k] = { 是什么: { push: '催得紧不紧', res: '组里有没有钱和项目', fangren: '放不放学生走', renpin: '说话算不算数', level: '学术水平' }[k], 档位: v >= 4 ? '高' : v <= 2 ? '低' : '中', 参考: own || C.reveal[k][v >= 4 ? 'hi' : v <= 2 ? 'lo' : 'mid'].split('。')[0] }; return o; }, {}) };
   }
   function applyIntro(s, j) {
     if (!j || s.t > 0) return false;
     const bios = {};
     Object.keys(j.bios || {}).forEach((slot) => { const b = str(j.bios[slot], 50); if (peerBySlot(s, slot) && b) bios[slot] = b; });
-    s.intro = { dirs: str(j.dirs, 40), motto: str(j.motto, 50), review: str(j.review, 50), bios };
+    const rv = {};
+    Object.keys(j.reveal || {}).forEach((k) => { if (['push', 'res', 'fangren', 'renpin', 'level'].indexOf(k) < 0) return; const t = str(j.reveal[k], 44); if (t && t.length >= 6 && !/萝卜|档位|push/i.test(t) && !/(度|资源|放人|人品|水平)[：:]?\s*(高|中|低|好|差|多|少)/.test(t)) rv[k] = gearText(s, t.replace(/^[“"「]|[”"」]$/g, '').replace(/[。.]*$/, '。')); });
+    s.intro = { dirs: str(j.dirs, 40), motto: str(j.motto, 50), review: str(j.review, 50), bios, reveal: rv };
     return true;
   }
 
@@ -2520,7 +2567,7 @@
   }
 
   return { hl, vex, tlOn, SAVE_V, migrate, P, R, EV, ARCH, GOAL_MATCH, POOL, TRAITS, EVENTS,
-    newGame, beginTurn, pickOption, pickFree, canFreeReply, closeSemester, applyRecap, longMemory, gradList, gradReady, freeOn, funActs, funTotal, doneChance, earlyChance, eventRewritable, freeMapped, chooseContext, freePickIndex, settleContext, applySettle, gateContext, applyGate, freeContext, endingContext, flavorContext, applyFlavor, applyPeerLines, worldContext, eventContext, needsRuling, boldContext, dumpContext, introContext, applyIntro, addGenerated, dumpRefuseChance, commit, gate, chooseGoal, blindReview, finish,
+    newGame, beginTurn, setPast, pickOption, pickFree, canFreeReply, closeSemester, applyRecap, longMemory, gradList, gradReady, freeOn, funActs, funTotal, doneChance, earlyChance, eventRewritable, freeMapped, chooseContext, freePickIndex, settleContext, applySettle, gateContext, applyGate, freeContext, endingContext, flavorContext, applyFlavor, applyPeerLines, worldContext, eventContext, needsRuling, boldContext, dumpContext, introContext, applyIntro, addGenerated, dumpRefuseChance, commit, gate, chooseGoal, blindReview, finish,
     canReact, reactContext, rollTrait, spiteName, spiteOff, SPITE, stageOf, cells, mood, nickname, blocked, thesisCap, exploreCost, aiRate, canSlack, landed, chipsCap,
     examAt, letterAt, normalPeers, peerBySlot, fill, cond, canHole, holeContext, holePost, dmPick, dmContext, wildCount, outlook, collegeOf, gearText, restContext, wildReady, leaveChance, sickChance, healRate, slackRate, thesisRate, chipsRate, has };
 });

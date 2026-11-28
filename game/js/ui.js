@@ -122,6 +122,7 @@
     const hard = d.mode === 'hard', tl = d.tut ? d.tl : d.mode === 'tl' ? d.tl : !d.mode ? d.nat : null;
     const kind = d.tut ? '新手教学局：这一次你是天龙人，导师也好说话。先过一遍，下一局开始才是真的读研。' : d.mode === 'good' ? (pity() ? '保底：连着几局没上岸，这一局必是好导师。' : '这一局必是好导师。') : '';
     const met = Object.keys(META.mentors).reduce((o, k) => { o[k] = true; return o; }, {});
+    Eng.setPast({ scenes: META.scenes || {}, tasks: [].concat.apply([], META.tasks || []) });
     S = Eng.newGame({ truths: Object.keys(META.mentors).reduce((o, k) => { o[k] = META.mentors[k].truths; return o; }, {}), recent: [].concat.apply([], META.recent || []),
       met, grudge: META.grudge || null, legacy: d.legacy && !hard,
       opts: { tl, good: d.tut || d.mode === 'good', hard, tut: d.tut, perks: hard ? {} : d.perks, boost: hard ? {} : d.bo, pin: { char: d.char, mentor: d.mentor }, kind } });
@@ -658,6 +659,10 @@
     news.pts = 2 * (e.hard ? 2 : 1);                      // 每读完一局都是 2 点，结局好坏不影响；受苦模式翻倍
     META.pts = Math.min(999, (META.pts || 0) + news.pts); META.streak = fine ? 0 : (META.streak || 0) + 1; META.grudge = fine ? null : e.mentorType;
     META.recent = [S.seenEvents.slice()].concat(META.recent || []).slice(0, 2);
+    // 这一局事件写成了什么样、头六周派了什么活，下一局避开
+    META.scenes = META.scenes || {};
+    Object.keys(S.sceneLog || {}).forEach((id) => { META.scenes[id] = (META.scenes[id] || []).concat(S.sceneLog[id]).slice(-3); });
+    META.tasks = [(S.taskLog || []).slice()].concat(META.tasks || []).slice(0, 2);
     S.metaDone = true; V.news = news;
     save();
     if (LLM && LLM.enabled()) {                                             // 让模型按这一局的经历重写致谢，失败就用模板
