@@ -30,7 +30,7 @@ const shaped = {
   recap: () => ({ mentor: pick(NASTY), me: pick(NASTY), lab: pick([pick(NASTY), 3, null]), peers: pick([{ 师兄: pick(NASTY), 同级: 5, __proto__: null }, { constructor: 'x' }, 'str', null]) }),
   free: () => ({ tone: pick(['怂', '刚', '歪', '骂', 1]), edge: pick(PRIM), reply: pick(NASTY), reply_fail: pick(NASTY), effects: { favor: pick(PRIM), san: pick(PRIM), demand: pick(PRIM), thesis: pick(PRIM), contrib: pick(PRIM), rel: { [pick(SLOTS)]: pick(PRIM), [pick(SLOTS)]: pick(PRIM) } },
     aside: { who: pick(SLOTS), text: pick(NASTY) }, echo: { who: pick(SLOTS), text: pick(NASTY) } }),
-  bold: () => ({ edge: pick(PRIM), reply: pick(NASTY), reply_fail: pick(NASTY) }),
+  bold: () => ({ edge: pick(PRIM), mine: pick(NASTY), reply: pick(NASTY), reply_fail: pick(NASTY) }),
   turn: () => ({ dispatch: pick(NASTY), chats: Array.from({ length: 8 }, () => ({ who: pick(SLOTS), text: pick(NASTY) })), moments: Array.from({ length: 6 }, () => ({ who: pick(SLOTS), text: pick(NASTY) })) }),
   peers: () => { const o = {}; SLOTS.forEach((k) => { o[k] = { onDump: pick(NASTY), onRefuse: pick(NASTY), onHelp: pick(NASTY), ifBreak: { state: pick(['退学', '发疯', '附体', '毕业', 1]), scene: pick(NASTY) } }; }); return o; },
   event: () => ({ kind: pick(['施压', '组务', '承诺', '给好处', '无', 1]), speaker: pick(SLOTS), text: pick(NASTY), options: Array.from({ length: pick([0, 2, 3, 3, 9]) }, () => ({ tone: pick(['怂', '刚', '歪', 1]), text: pick(NASTY), extra: { favor: pick(PRIM), san: pick(PRIM), assim: pick(PRIM), thesis: pick(PRIM), special: 'quit', flag: 'x', ap: 99 } })) }),

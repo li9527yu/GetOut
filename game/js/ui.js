@@ -274,7 +274,7 @@
     if (m.who === '里程碑') return '<div class="mile"><small>' + esc(m.tag) + '</small>' + esc(m.text) + '</div>';
     if (m.who === '档案' || m.who === '真相') return '<div class="note"><small>' + (m.who === '档案' ? '导师档案 · 新批注' : '导师真相') + '</small>' + esc(m.text) + '</div>';
     // 自己打字的回复才是发出去的消息；点的预设选项只是一个选择，不装成聊天气泡
-    if (m.who === '我' && !(m.free && m.say)) return '<div class="msg me pickrow">' + face(fMe()) + '<div class="pick"><small>' + (m.free ? '你写下的' : '你的选择') + '</small><b>' + esc(m.text) + '</b>' + tag + '</div></div>';
+    if (m.who === '我' && !(m.free && m.say)) return '<div class="msg me pickrow">' + face(fMe()) + '<div class="pick"><small>' + (m.gen ? '你做的' : m.free ? '你写下的' : '你的选择') + '</small><b>' + esc(m.text) + '</b>' + tag + '</div></div>';
     if (m.who === '我') return '<div class="msg me">' + face(fMe()) + '<div><div class="bub">' + esc(m.text) + '</div>' + tag + '</div></div>';
     const w = whoInfo(m.who);
     if (m.typing || (V.waitFlavor && (m.dispatch || m.chatter || m.wait || Eng.peerBySlot(S, m.who)))) return '<div class="msg ' + w.cls + '">' + w.av + '<div><div class="who">' + esc(w.name) + '</div><div class="bub typing"><span class="busy-dots"><i></i><i></i><i></i></span></div>' + tag + '</div></div>';
@@ -293,7 +293,7 @@
     const shown = c.eventShown || c.event;
     if (shown) chat += line({ who: shown.speaker, text: shown.text, big: true, kind: shown.speaker === '旁白' ? 'scene' : null, wait: !c.eventShown && Eng.eventRewritable(S) });
     if (c.eventDone) {
-      chat += line({ who: '我', text: c.eventDone.text, tag: c.eventDone.tags.join('　'), free: !!c.eventDone.free, say: c.eventDone.say !== false });
+      chat += line({ who: '我', text: c.eventDone.text, tag: c.eventDone.tags.join('　'), free: !!c.eventDone.free, say: c.eventDone.say !== false, gen: !!c.eventDone.gen });
       chat += c.eventDone.lines.map(line).join('');
     }
     if (c.result) {
@@ -434,6 +434,7 @@
   // ---------- 弹层 ----------
   /** 弹层里的选择也留一个自己打字的口子: 写的话会被归到上面某一个选项上。 */
   const freePick = (hint) => (LLM && LLM.enabled() ? '<form class="free" data-form="pick"><input name="t" maxlength="40" autocomplete="off" placeholder="' + hint + '"><button>发送</button></form>' : '');
+  const FLOW_SHEETS = ['short', 'unblock', 'aiThesis', 'dumpAsk'];   // 点「就这样」之后一路问下来的几步
   function vSheet() {
     if (!V.sheet) return '';
     let h = '';
@@ -542,6 +543,7 @@
       h += fold('同门', Eng.normalPeers(S).length + '/' + S.peers.length + ' 人还在', ps, false);
       h += '<button class="btn ghost" style="width:100%;margin:12px 0 0" data-act="closeSheet">关上档案</button><button class="btn ghost" style="width:100%;margin:8px 0 0;border-color:#c9cdd3;color:var(--mute)" data-act="home">返回首页（进度已保存）</button>';
     }
+    if (FLOW_SHEETS.indexOf(V.sheet) >= 0) h = h.replace('<h3>', '<h3><button class="sback" data-act="backAlloc" aria-label="返回，重新分配精力">‹</button>');
     return '<div class="mask" data-act="maskClose"><div class="sheet" role="dialog" aria-modal="true">' + h + '</div></div>';
   }
 
@@ -587,10 +589,10 @@
       h += sysTop('首页 &gt; 学籍管理 &gt; 学籍状态变更')
         + '<div class="plate reveal">' + Art.endings[e.name]() + '</div>'
         + '<div class="panel"><h2>学籍状态变更通知</h2><div class="body"><table class="form"><tr><th>姓名</th><td>萝卜</td></tr>'
-        + '<tr><th>在读时长</th><td>' + S.stats.turns + ' 周</td></tr><tr><th>学籍状态</th><td>' + esc(STATE_WORD[e.name] || (e.how === 'grad' ? '毕业' : '肄业')) + '</td></tr></table>'
+        + '<tr><th>在读时长</th><td>' + S.stats.turns + ' 周</td></tr><tr><th>学籍状态</th><td>' + esc(STATE_WORD[e.name] || (e.how === 'grad' || e.how === 'early' ? '毕业' : '肄业')) + '</td></tr></table>'
         + '<div class="stampbox"><div class="stamp round' + (e.got ? ' okc' : '') + '">' + esc(e.name.replace('·', '<br>')).replace('&lt;br&gt;', '<br>') + '</div></div></div></div>'
         + ((e.hl || []).length ? '<div class="panel"><h2>这三年最解气的几件事</h2><div class="body"><ul class="hl">' + e.hl.map((x) => '<li><small>' + wkName(x.t).replace(' · ', '') + '</small>' + esc(x.text) + '</li>').join('') + '</ul></div></div>' : '')
-        + (e.how === 'grad' && !e.hand ? '<div class="panel"><h2>毕业典礼</h2><div class="body"><p style="margin:0 0 10px">拨穗之后，导师朝你伸出了手。</p><div class="two"><button class="btn ghost" data-act="hand" data-k="yes">握一下</button><button class="btn ghost" data-act="hand" data-k="no">把手揣回兜里</button></div></div></div>'
+        + ((e.how === 'grad' || e.how === 'early') && !e.hand ? '<div class="panel"><h2>毕业典礼</h2><div class="body"><p style="margin:0 0 10px">拨穗之后，导师朝你伸出了手。</p><div class="two"><button class="btn ghost" data-act="hand" data-k="yes">握一下</button><button class="btn ghost" data-act="hand" data-k="no">把手揣回兜里</button></div></div></div>'
           : e.hand ? '<p class="hint" style="font-size:13.5px;color:var(--ink)">' + esc(RB.hand[e.hand]) + '</p>' : '')
         + '<button class="btn" data-act="endNext">翻到论文最后一页</button>';
     } else if (step === 1) {
@@ -986,7 +988,7 @@
     // 硬气的话成不成，先让模型看看这话说得是不是时候
     if (LLM && LLM.enabled() && Eng.needsRuling(S, i)) return withBusy(TYPING, LLM.ask('bold', Eng.boldContext(S, i)), 0, mine).then(finish);
     // 其余的选项: 对方的回应按现在的处境现写，等不到就用写好的那句
-    if (LLM && LLM.enabled() && Eng.canReact(S, i)) return withBusy(TYPING, LLM.ask('react', Eng.reactContext(S, i, said)), 3500, mine).then(finish);
+    if (LLM && LLM.enabled() && Eng.canReact(S, i)) return withBusy(TYPING, LLM.ask('react', Eng.reactContext(S, i, said)), 5000, mine).then(finish);
     return finish(null);
   }
   /** 弹出来的几种选择（活没干完怎么交代、论文卡住找谁、要不要用 AI）: 各有哪几条路，自己打字时归到其中一条上。 */
@@ -1090,10 +1092,12 @@
 
     aiThesis(d) { A.aiThesis = d.m === 'yes'; V.sheet = null; confirm(); },
     confirm,
-    short(d) { if (d.m === 'ai') A.aiLab = true; else { A.short = d.m; A.dumpTo = d.slot || null; S.doneHabit = d.m === 'done'; } V.sheet = null; confirm(); },
+    short(d) { if (d.m === 'ai') A.aiLab = true; else { if (!('prevHabit' in A)) A.prevHabit = !!S.doneHabit; A.short = d.m; A.dumpTo = d.slot || null; S.doneHabit = d.m === 'done'; } V.sheet = null; confirm(); },
     unblock(d) { A.unblock = d.m; V.sheet = null; confirm(); },
     file() { V.sheet = 'file'; render(); },
     hole() { V.sheet = 'hole'; render(); },
+    // 退回去改精力: 这一路上已经选过的（怎么交代、找谁、用不用 AI、怎么开口）都作废，确认时重新问
+    backAlloc() { if (A) { if ('prevHabit' in A) { S.doneHabit = A.prevHabit; delete A.prevHabit; } A.short = A.unblock = A.aiThesis = A.dumpManner = A.dumpSaid = null; A.aiLab = false; } acts.closeSheet(); },
     closeSheet() {
       const mk = canAnim() && app.querySelector('.mask');
       if (!mk) { V.sheet = null; return render(); }
@@ -1190,7 +1194,7 @@
     if (!el || el.disabled || V.busy || leaving) return;
     // 私聊窗口开着的时候，底下群聊里的按钮都不该能点
     if (V.name === 'turn' && S && S.cur && S.cur.dm && !S.cur.dm.closed && ['dm', 'dmClose', 'home'].indexOf(el.dataset.act) < 0) return;
-    if (el.dataset.act === 'maskClose') { if (ev.target === el && (V.sheet === 'file' || V.sheet === 'hole')) acts.closeSheet(); return; }
+    if (el.dataset.act === 'maskClose') { if (ev.target === el && (V.sheet === 'file' || V.sheet === 'hole')) acts.closeSheet(); else if (ev.target === el && FLOW_SHEETS.indexOf(V.sheet) >= 0) acts.backAlloc(); return; }
     const f = acts[el.dataset.act];
     if (f) f(el.dataset);
   });

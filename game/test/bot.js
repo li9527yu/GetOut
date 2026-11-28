@@ -93,6 +93,8 @@ console.log('\n事件总数', C.events.length, ' 从未出现:', never.join(', '
 const Art = require('../js/art.js');
 const need = (ok, what) => { if (!ok) problems.push('缺 ' + what); };
 C.endingOrder.forEach((n) => { need(C.endings[n] && C.endings[n].text && C.endings[n].hint, '结局文本 ' + n); need(typeof Art.endings[n] === 'function', '结局图 ' + n); });
+// 引擎里能发的称号，都要有说明和徽章图
+(require('fs').readFileSync(require('path').join(__dirname, '../js/engine.js'), 'utf8').match(/title = '([^']+)'/g) || []).map((x) => x.slice(9, -1)).forEach((n) => { need(C.titles[n], '称号说明 ' + n); need(typeof Art.titles[n] === 'function', '称号徽章 ' + n); });
 Object.keys(C.endings).forEach((n) => need(C.endingOrder.indexOf(n) >= 0, '结局没排进顺序表 ' + n));
 Object.keys(C.mentors).forEach((t) => { need(typeof Art.mentors[t] === 'function', '导师图 ' + t); need(C.scold[t], '导师训人的话 ' + t); need(C.sick.leaveOk[t] && C.sick.leaveNo[t], '导师批假的话 ' + t); need(C.paper.mentorOk[t], '导师对小论文的话 ' + t); need(C.mentorReveal[t], '导师档案批注 ' + t); need(Eng.GOAL_MATCH[t] && Eng.POOL[t] != null, '导师的抽取权重或去向匹配 ' + t); need((C.mentors[t].truths || []).length === 3, '导师的三条真相 ' + t); });
 Object.keys(C.titles).forEach((t) => need(typeof Art.titles[t] === 'function', '称号章 ' + t));

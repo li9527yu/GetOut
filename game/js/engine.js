@@ -1217,16 +1217,24 @@
       applyFx(s, c, ok ? o.effects : o.fail_effects, out);
       if (!ok && o.tone === '刚' && e.speaker === '导师') spite(s, 10);
     } else applyFx(s, c, o.effects, out);
-    const rr = ruling && str(ok ? ruling.reply : ruling.reply_fail || ruling.reply, 80);
+    const optText = inst.options.find((x) => x.i === idx).text;
+    // 模型按这一局写的萝卜那句话（或者那个动作）。只在对面是导师、同门或者旁白时用；太长、太短、照抄选项、写出「萝卜」「选项」的都不用
+    const rawMine = !said && ruling && typeof ruling === 'object' && typeof ruling.mine === 'string' ? ruling.mine.trim().replace(/^[“"「]|[”"」]$/g, '').trim() : '';
+    const mineOk = rawMine.length >= 2 && rawMine.length <= 40 && rawMine !== optText && !/萝卜|选项/.test(rawMine)
+      && (e.speaker === '导师' || e.speaker === '旁白' || !!peerBySlot(s, inst.speaker));
+    const gen = mineOk ? gearText(s, str(rawMine, 40)) : null;
+    // 对方的回话是接着模型那句写的。那句不用了，回话也不用，退回写好的那句，免得接不上
+    const rr = ruling && !(rawMine && !gen) && str(ok ? ruling.reply : ruling.reply_fail || ruling.reply, 80);
     const reply = rr ? rr.replace(/^\s*旁白\s*[：:]\s*/, '') : ok ? o.ok : o.fail || o.ok;
     if (reply) { out.lines.push({ who: o.okWho || (e.speaker === '旁白' ? '旁白' : inst.speaker), text: fill(s, reply, inst.vars) }); noteSaid(s, out.lines[out.lines.length - 1].text); }
     if (o.next) s.queue.push({ id: o.next.id, due: s.t + o.next.delay, slot: inst.slot });
     if (e.reveal) reveal(s, e.reveal, out.lines);
     if (e.truth) revealTruth(s, out.lines);
-    const optText = inst.options.find((x) => x.i === idx).text;
     if (said) out.tags.unshift('算作：' + optText);        // 让玩家看得见这句话被当成了哪个选项
-    c.eventDone = { text: said || optText, tags: out.tags, lines: out.lines };
+    else if (gen) out.tags.unshift('你选的：' + optText);
+    c.eventDone = { text: said || gen || optText, tags: out.tags, lines: out.lines };
     if (said) { c.eventDone.free = true; c.eventDone.say = e.speaker !== '旁白'; }
+    else if (gen) { c.eventDone.free = e.speaker !== '旁白'; c.eventDone.say = e.speaker !== '旁白'; c.eventDone.gen = true; noteSaid(s, gen); }
     noteEvent(s, inst, e, c.eventDone.text, o.tone, ok);
     c.event = null;
     if (s.ended) out.ended = true;
@@ -2459,13 +2467,14 @@
     const grade = score >= 120 ? 'S' : score >= 90 ? 'A' : score >= 60 ? 'B' : score >= 30 ? 'C' : 'D';
     const st = s.stats;
     let title = null;
-    if (s.revenge && how === 'grad') title = '这次没让他得逞';
+    const graded = how === 'grad' || how === 'early';      // 提前毕业也是毕业
+    if (s.revenge && graded) title = '这次没让他得逞';
     else if ((s.stats.pranks || 0) >= 5) title = '整活大师';
     else if (((s.fun || {}).love || 0) >= 4) title = '恋爱脑';
     else if (((s.fun || {}).game || 0) >= 5) title = '宿舍战神';
     else if (funTotal(s) >= 10) title = '研三自由人';
-    else if (got && (s.origType === '控制狂' || s.origType === '横向老板') && how === 'grad') title = '地狱归来';
-    else if (got && how === 'grad' && st.ai === 0 && st.slack === 0) title = '老实人';
+    else if (got && (s.origType === '控制狂' || s.origType === '横向老板') && graded) title = '地狱归来';
+    else if (got && graded && st.ai === 0 && st.slack === 0) title = '老实人';
     else if (st.shorts === 0 && st.turns >= 8) title = '好的老师';
     else if (st.help >= 10) title = '实验室之光';
     else if (st.dumps >= 5) title = '甩锅侠';
@@ -2476,7 +2485,7 @@
       师兄状态: senior ? C.peerFate[senior.state] : '', 周数: st.turns, 研三做了什么: funWhat(s) };
     const E = C.endings[name];
     s.ended = { name, cat, how, got, score, grade, coef: Math.round(coef * 10) / 10, baseScore, title,
-      text: fill(s, (wildEnd && !joy && !kept && !tlEnd && how !== 'grad') || (kept && how !== 'grad') || (tlEnd && s.tl === 'B6') ? E.textGone : E.text, vars).replace(/X 总/g, '萝总') + (how === 'grad' && s.fraud && !exposed ? C.fraud.endNote.replace('\\n', '\n') : ''), fraud: s.fraud ? s.fraud.n : 0, joy: !!joy, tl: s.tl, hard: !!s.hard, hl: (s.hl || []).slice(-5), pranks: s.stats.pranks || 0, cards: Object.keys(s.cards || {}), wild: wildEnd ? s.wildDoor : null, stats: { demand: st.demand, alive: peersOk, peers: s.peers.length, slack: st.slack },
+      text: fill(s, (wildEnd && !joy && !kept && !tlEnd && how !== 'grad') || (kept && how !== 'grad') || (tlEnd && s.tl === 'B6') ? E.textGone : E.text, vars).replace(/X 总/g, '萝总') + ((how === 'grad' || how === 'early') && s.fraud && !exposed ? C.fraud.endNote.replace('\\n', '\n') : ''), fraud: s.fraud ? s.fraud.n : 0, joy: !!joy, tl: s.tl, hard: !!s.hard, hl: (s.hl || []).slice(-5), pranks: s.stats.pranks || 0, cards: Object.keys(s.cards || {}), wild: wildEnd ? s.wildDoor : null, stats: { demand: st.demand, alive: peersOk, peers: s.peers.length, slack: st.slack },
       mentorType: s.origType, finalType: s.mentor.type, truth: s.truth,
       attrs: { push: s.mentor.push, 资源: s.mentor.res, 放人度: s.mentor.fangren, 人品: s.mentor.renpin, 水平: s.mentor.level, 匹配: s.goal ? GOAL_MATCH[s.mentor.type][s.goal] : '—' },
       lastRun: { kind: how === 'mad' ? 'mad' : how === 'grad' || how === 'early' ? (name.indexOf('留组') === 0 ? 'stay' : 'grad') : 'gone' } };
