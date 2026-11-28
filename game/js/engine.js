@@ -424,12 +424,18 @@
     if (cand.length && rnd() < 0.35) dmOpen(s, c, wpick(cand, cand.map((p) => p.rel + p.pressure * 0.5)), 'vent');
   }
   /** 给模型: 这段私聊到现在说了什么，玩家这句话可以算作哪几种走向。 */
+  function echoes(a, b) {
+    const bi = (x) => { const o = []; x = String(x).replace(/[\s，。！？、,.!?「」“”…~～]/g, ''); for (let i = 0; i + 2 <= x.length; i++) o.push(x.slice(i, i + 2)); return o; };
+    const A = bi(a), B = bi(b); if (B.length < 3) return a === b;
+    return B.filter((g) => A.indexOf(g) >= 0).length / B.length >= 0.5;
+  }
   function dmContext(s, text, fixedMove) {
     const c = s.cur, d = c.dm, p = peerBySlot(s, d.slot), w = worldContext(s);
     const allowed = d.kind === 'mad' ? C.dm.madOpts.map((o) => o.k) : d.round === 0 ? ['listen', 'rant', 'preach', 'vent', 'brush', 'busy'] : ['how', 'walk', 'work'];
     return { 专业背景: w.专业背景, 导师: w.导师, 萝卜: w.萝卜, 导师眼里的萝卜: w.导师眼里的萝卜, 他和萝卜的过去: longMemory(s, p.slot), 离下一关: w.离下一关, 毕业要求: w.毕业要求, 这周派的活: w.这周派的活, 组里的情况: w.组里的情况, 私聊的人: { 位置: p.slot, 名字: p.name, 人设: p.persona, 状态: p.state, 压力: band(p.pressure, 50, 75), 和萝卜的关系: band(p.rel, 30, 60), 他记得的事: (p.mem || []).slice(-4) },
       聊天类型: { vent: '他来找萝卜吐槽', trap: '他已经被导师同化了，假装吐槽，其实在替导师套萝卜的话', mad: '他已经发疯了，只会说荒诞的胡话' }[d.kind],
       聊天记录: d.log.map((m) => (m.who === '他' ? p.name : '萝卜') + '：' + m.text), 萝卜这句话: text,
+      这一轮: d.kind === 'mad' ? '胡话' : d.round === 0 ? '第一轮' : '收尾', 他接下来想说的: d.round === 0 && d.more ? fill(s, d.more) : null,
       可选的走向: allowed, 已定的走向: fixedMove || null, 走向说明: 'listen 认真听他说；rant 陪他一起骂导师；preach 劝他忍；vent 萝卜反过来倒自己的苦水；brush 敷衍；busy 说没空；how 问他打算怎么办；walk 提议出去走走；work 说要去干活了；here 回应他；silent 不回；scroll 翻旧聊天记录' };
   }
   function dmPick(s, key, judged) {
@@ -437,7 +443,19 @@
     if (!d || d.done) return null;
     const p = peerBySlot(s, d.slot), j = judged && typeof judged === 'object' && !Array.isArray(judged) ? judged : {}, typed = str(j.text, 60);
     const opt = d.opts.find((o) => o.k === key), tag = (t) => d.tags.push(t);
-    const reply = (fallback) => { const r = Array.isArray(j.reply) ? j.reply : j.reply ? [j.reply] : []; const out = r.map((x) => str(x, 44)).filter(Boolean).slice(0, 2); (out.length ? out : [pick(fallback)]).forEach((t) => d.log.push({ who: '他', text: gearText(s, t) })); };
+    const reply = (fallback) => {
+      const r = Array.isArray(j.reply) ? j.reply : j.reply ? [j.reply] : [];
+      const his = d.log.filter((m) => m.who === '他').map((m) => m.text), out = [];
+      r.map((x) => (str(x, 44) || '').replace(/[*#`]+/g, '').trim().replace(/[，,、]$/, '')).forEach((t) => {
+        if (!t || t.length < 2 || t.indexOf(p.name) === 0 || (s.said || []).indexOf(t.slice(0, 60)) >= 0) return;
+        if (d.kind !== 'trap' && d.kind !== 'mad' && /^(然后呢|然后|嗯+|哦+|哈+|你接着说|接着说|继续|是吧|对吧?|好吧?)[？?。.!！…~～]*$/.test(t)) return;
+        if (his.concat(out).some((h) => echoes(h, t))) return;
+        out.push(t);
+      });
+      const use = out.slice(0, d.round === 0 && d.kind !== 'mad' ? 3 : 2);
+      (use.length ? use : [pick(fallback)]).forEach((t) => { d.log.push({ who: '他', text: gearText(s, t) }); noteSaid(s, t); });
+      return use.length > 0;
+    };
     const end = () => {
       d.done = true; d.opts = [];
       c.msgs.push({ who: '旁白', text: d.kind === 'mad' ? p.name + '给你发了一串消息。' : '你和' + p.name + '私下聊了几句。', tag: d.tags.join('　') });
@@ -457,7 +475,7 @@
       if (c.ap > 0) { c.ap -= 1; tag('精力 −1'); } else { c.sanLoss += 2; tag('SAN −2'); }
       const m = own(D.moves, key) ? key : 'listen';        // 只认表里有的走向；constructor 这种名字不算
       d.move = m;
-      reply(D.moves[m].him);
+      const byModel = reply(D.moves[m].him);
       if (d.kind === 'trap') {
         if (m === 'rant') { c.favor -= 8; tag(D.trapLeak); tag('导师好感 −8'); remember(s, p.name + '转来一段聊天记录，萝卜在里面骂了他'); }
         else if (m === 'vent') { c.favor -= 3; tag(D.trapLeak); tag('导师好感 −3'); remember(s, p.name + '说萝卜私下喊累'); }
@@ -481,7 +499,7 @@
         else { d.log.push({ who: '他', text: '该说的我都说了。再往下的，我也不知道。' }); tag('没套出新东西'); }
         p.rel = clampN(p.rel - 1, 0, 100);
       }
-      if (d.more) d.log.push({ who: '他', text: fill(s, d.more) });
+      if (d.more && !byModel) d.log.push({ who: '他', text: fill(s, d.more) });
       d.round = 1; d.opts = D.closers.map((o) => ({ k: o.k, text: o.me, hint: '' }));
       return d;
     }
@@ -1367,7 +1385,7 @@
     if (eventRewritable(s)) w.这周的事件 = { 说话的人: c.event.speaker, 底稿: c.event.text, 萝卜能选的: c.event.options.map((o) => o.text) };
     const pm = c.dm;
     if (pm && !pm.done && pm.round === 0) { const p = peerBySlot(s, pm.slot); w.私聊开场 = { 位置: pm.slot, 名字: p.name, 人设: p.persona, 压力: band(p.pressure, 50, 75), 和萝卜的关系: band(p.rel, 30, 60), 他记得的事: (p.mem || []).slice(-4),
-      类型: { vent: '他来找萝卜吐槽', trap: '他已经被导师同化了，假装吐槽，其实在套萝卜的话', mad: '他已经发疯了，只说荒诞的胡话' }[pm.kind], 底稿: pm.log.filter((m) => m.who === '他').map((m) => m.text) }; }
+      类型: { vent: '他来找萝卜吐槽', trap: '他已经被导师同化了，假装吐槽，其实在套萝卜的话', mad: '他已经发疯了，只说荒诞的胡话' }[pm.kind], 底稿: pm.kind === 'mad' ? pm.log.filter((m) => m.who === '他').map((m) => m.text) : null, 条数: pm.kind === 'mad' ? pm.log.length : '一到三条', 以前私聊聊过的: (s.dmPast || []).slice(-6) }; }
     return w;
   }
   /** 这周的事件能不能让模型重说: 得是预设的（临场事件本来就是现写的），而且是人说的话或旁白，学院发的通知不动。 */
@@ -1416,8 +1434,16 @@
     const et = str(j.event, 200);
     if (et && eventRewritable(s)) { const base = c.event.text; if (et.length >= Math.min(8, base.length) && et.length <= Math.max(70, base.length * 1.8) && keepsNumbers(base, et) && et.indexOf('萝卜选') < 0) c.event.text = gearText(s, et.replace(/^[“"「]|[”"」]$/g, '')); }
     // 私聊的头几句: 条数要对得上
-    const dl = c.dm && !c.dm.done && c.dm.round === 0 ? c.dm.log.filter((m) => m.who === '他') : [], dn = Array.isArray(j.dm) ? j.dm.map((x) => str(x, 70)) : [];
-    if (dl.length && dn.length === dl.length && dn.every((x) => x && x.length >= 2)) { const p = peerBySlot(s, c.dm.slot); if (p && dn.every((x) => x.indexOf(p.name) !== 0)) dl.forEach((m, i) => { m.text = dn[i].replace(/^[“"「]|[”"」]$/g, ''); }); }
+    const dl = c.dm && !c.dm.done && c.dm.round === 0 ? c.dm.log.filter((m) => m.who === '他') : [], dn = Array.isArray(j.dm) ? j.dm.map((x) => (str(x, 70) || '').replace(/[*#`]+/g, '').trim()) : [];
+    const dmP = dl.length ? peerBySlot(s, c.dm.slot) : null;
+    const dnOk = dmP && dn.length && dn.every((x) => x && x.length >= 2 && x.indexOf(dmP.name) !== 0 && (s.said || []).indexOf(x.slice(0, 60)) < 0);
+    if (dnOk && c.dm.kind === 'mad' && dn.length === dl.length) dl.forEach((m, i) => { m.text = dn[i].replace(/^[“"「]|[”"」]$/g, ''); });
+    else if (dnOk && c.dm.kind !== 'mad' && dn.length <= 3) {
+      c.dm.log = c.dm.log.filter((m) => m.who !== '他').concat(dn.map((x) => ({ who: '他', text: gearText(s, x.replace(/^[“"「]|[”"」]$/g, '')) })));
+      c.dm.more = null; c.dm.gen = true;
+      c.dm.log.forEach((m) => noteSaid(s, m.text));
+      s.dmPast = (s.dmPast || []).concat(c.dm.log.map((m) => m.text).join(' ').slice(0, 60)).slice(-8);
+    }
     if (s.t % 4 === 3 && Array.isArray(j.moments)) {
       const slotOf = (w) => (w === '导师' || peerBySlot(s, w) ? w : (s.peers.find((p) => p.name === w) || {}).slot || null);
       c.moments = j.moments.slice(0, 3).map((m) => ({ who: m && slotOf(m.who), text: str(m && m.text, 60) })).filter((m) => m.who && m.text);

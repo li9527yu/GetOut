@@ -1083,8 +1083,8 @@
       const c = S.cur, dmS = c.dm, run = S, o = dmS && dmS.opts.find((x) => x.k === d.k);
       if (!dmS || dmS.done || !o) return;
       const done = (j) => { if (run !== S || S.cur !== c || c.dm !== dmS || dmS.done) return; Eng.dmPick(S, d.k, j ? { reply: j.reply } : null); A = null; save(); render(); };
-      // 敷衍、说没空不用等模型；其他的让模型按他的人设回一句
-      if (LLM && LLM.enabled() && d.k !== 'busy' && d.k !== 'brush') return withBusy(TYPING, LLM.ask('dm', Eng.dmContext(S, o.text, d.k)), 6000, { mine: o.text }).then(done);
+      // 每一种接法都让模型按他的人设和这段聊天回
+      if (LLM && LLM.enabled()) return withBusy(TYPING, LLM.ask('dm', Eng.dmContext(S, o.text, d.k)), 6000, { mine: o.text }).then(done);
       done(null);
     },
     quoteMore() { V.quoted = V.quoted || 1; const n = V.quoted; V.quoted = 0; V.quotedN = n; render(); },
