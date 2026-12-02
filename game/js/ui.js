@@ -516,8 +516,9 @@
         return '<tr><th>' + w.label + '</th><td>' + w.verb + ' ' + n + ' 次<br><span style="font-size:12px;color:var(--mute)">' + w.acts + '。' + next + '</span></td></tr>';
       }).join('') + '</table>';
       const got = Object.keys(S.cards || {}), allActs = Object.keys(C.restActs);
+      const sortedActs = allActs.filter((a) => S.cards && S.cards[a]).concat(allActs.filter((a) => !(S.cards && S.cards[a])));
       const wall = '<p class="q" style="margin:12px 0 8px">明信片 ' + got.length + '/' + allActs.length + '。第一次去一个地方会留下一张。</p><div class="cards">'
-        + allActs.map((a) => (S.cards && S.cards[a] ? '<figure>' + Art.cards[a]() + '<figcaption>' + a + (S.cards[a] > 1 ? ' ×' + S.cards[a] : '') + '</figcaption></figure>' : '<figure class="no"><div></div><figcaption>' + a + '</figcaption></figure>')).join('') + '</div>';
+        + sortedActs.map((a) => (S.cards && S.cards[a] ? '<figure>' + Art.cards[a]() + '<figcaption>' + a + (S.cards[a] > 1 ? ' ×' + S.cards[a] : '') + '</figcaption></figure>' : '<figure class="no"><div></div><figcaption>' + a + '</figcaption></figure>')).join('') + '</div>';
       h += fold('课题组之外', Object.keys(C.wildDirs).map((d) => C.wildDirs[d].short + ' ' + S.wild[d]).join(' · ') + ' 次 · 明信片 ' + got.length + '/' + allActs.length, wild + wall, false);
       // —— 导师 ——
       let mt = '<p class="q" style="margin:0 0 8px">' + esc((S.intro && S.intro.motto) || prof.motto) + '</p><table class="form">', knownN = 0;
@@ -687,15 +688,16 @@
   }
   function vBook() {
     const tab = V.tab || 0, ne = Object.keys(META.endings).length, nm = Object.keys(META.mentors).length, nt = META.titles.length, acts4 = Object.keys(C.restActs), nc = acts4.filter((a) => (META.cards || {})[a]).length;
+    const gotFirst = (arr, has) => arr.filter(has).concat(arr.filter((x) => !has(x)));
     let h = '<div class="scroll"><div class="board"><div class="board-head"><div class="board-top"><button class="back" data-act="home" aria-label="返回首页">‹</button><b>档案室</b><span>已归档 ' + (ne + nm + nt + nc) + ' / ' + (C.endingOrder.length + Object.keys(C.mentors).length + Object.keys(C.titles).length + acts4.length) + '</span></div>'
       + '<div class="book">' + ['结局 ' + ne + '/' + C.endingOrder.length, '导师 ' + nm + '/' + Object.keys(C.mentors).length, '称号 ' + nt + '/' + Object.keys(C.titles).length, '明信片 ' + nc + '/' + acts4.length].map((t, i) => '<button data-act="tab" data-i="' + i + '" class="' + (i === tab ? 'on' : '') + '">' + t + '</button>').join('') + '</div></div>';
     if (tab === 0) {
-      C.endingOrder.forEach((n) => {
+      gotFirst(C.endingOrder, (n) => !!META.endings[n]).forEach((n) => {
         const got = META.endings[n], E = C.endings[n];
         h += '<div class="plate' + (got ? '' : ' locked') + '">' + Art.endings[n]() + '<span class="lbl">' + (got ? esc(n) : '未归档') + '</span><p>' + esc(got ? got.text : E.hint) + '</p></div>';
       });
     } else if (tab === 1) {
-      Object.keys(C.mentors).forEach((t) => {
+      gotFirst(Object.keys(C.mentors), (t) => !!META.mentors[t]).forEach((t) => {
         const got = META.mentors[t], prof = C.mentors[t];
         h += '<div class="plate mcard' + (got ? '' : ' locked') + '"><div class="pic"><div class="ph">' + Art.mentors[t]() + '<i></i></div><span class="lbl">' + (got ? esc(t) : '未遇到') + '</span></div>'
           + '<dl><dt>招生寄语</dt><dd>' + esc(prof.motto) + '</dd><dt>学生评价</dt><dd>' + esc(prof.review) + '</dd></dl>';
@@ -707,12 +709,12 @@
         h += '</div>';
       });
     } else if (tab === 3) {
-      acts4.forEach((a) => {
+      gotFirst(acts4, (a) => !!(META.cards || {})[a]).forEach((a) => {
         const got = (META.cards || {})[a];
         h += '<div class="plate' + (got ? '' : ' locked') + '">' + Art.cards[a]() + '<span class="lbl">' + (got ? a : '没去过') + '</span><p>' + esc(got ? C.cardNote[a] : C.restActs[a].dir === '人' ? '有人一直在等你回个消息' : '休息的时候，碰巧去一次就有了') + '</p></div>';
       });
     } else {
-      h += '<div class="seals">' + Object.keys(C.titles).map((t) => {
+      h += '<div class="seals">' + gotFirst(Object.keys(C.titles), (t) => META.titles.indexOf(t) >= 0).map((t) => {
         const got = META.titles.indexOf(t) >= 0;
         return '<div class="' + (got ? '' : 'locked') + '">' + Art.titles[t]() + '<span class="lbl">' + (got ? esc(t) : '？？？') + '</span><small>' + (got ? esc(C.titles[t]) : '还没拿到') + '</small></div>';
       }).join('') + '</div>';
