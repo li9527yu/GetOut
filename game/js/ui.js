@@ -369,6 +369,19 @@
   }
   // 出去的见闻让模型现写。知道去哪儿就在后台先问，确认时写好了就用，没写好用固定文本，不让玩家等
   let restCache = { ref: null, t: -1, got: {} };
+  /** 同门在结算里说的话（接活、不接、被帮、出事那一幕）。一周最多要一次，用不上的周不要，省模型调用 */
+  function peersAsk() {
+    const c = S && S.cur;
+    if (!c || c.peersAsked || c.result || !(LLM && LLM.enabled())) return;
+    c.peersAsked = true;
+    const run = S, hi = highPeers();
+    LLM.ask('peers', Eng.worldContext(S)).then((j) => {
+      if (run !== S || S.cur !== c || !j || !Eng.applyPeerLines(S, j)) return;
+      S.peerLines = { t: S.t, hi, flavor: c.flavor }; save();
+    });
+  }
+  // 模型只给压力档是「高」（超过 75，见 engine 里的 band）的同门写出事那一幕，所以也只在有这样的人时才去要
+  const highPeers = () => Eng.normalPeers(S).filter((p) => p.pressure > 75).map((p) => p.slot).sort().join();
   function restAsk() {
     if (!(LLM && LLM.enabled()) || !A || A.heal + A.slack <= 0) return;
     if (restCache.ref !== S || restCache.t !== S.t) restCache = { ref: S, t: S.t, got: {} };
@@ -909,8 +922,11 @@
         if (j) Eng.applyFlavor(S, j);
         V.waitFlavor = false; save(); if (V.name === 'turn') render();
       });
-      // 同门的回话到结算时才用，不用等
-      LLM.ask('peers', Eng.worldContext(S)).then((j) => { if (run === S && S.cur === c && j && Eng.applyPeerLines(S, j)) save(); });
+      // 同门的回话只在结算时、而且只在帮他、甩活给他、或者有人快撑不住的那周才用得上。有人快撑不住就现在要，其余等玩家选了帮忙或者要交代时再要
+      // 快撑不住的还是上次那几个人、上次要来的不超过 4 周: 接着用上次的，不再要
+      const hi = highPeers(), old = S.peerLines;
+      if (hi && old && old.hi === hi && S.t - old.t < 4) c.flavor = JSON.parse(JSON.stringify(old.flavor));
+      else if (hi) peersAsk();
       // 顺手让模型备好一个下一周用的临场事件，玩家不用等
       if (!S.gen.length) LLM.ask('event', Eng.eventContext(S)).then((j) => { if (run === S && j && Eng.addGenerated(S, j)) save(); });
       return render();
@@ -965,7 +981,7 @@
     const eff = A.lab * (A.aiLab ? 1.5 : 1);
     // 毕业要求满了、上次也是说「做完了」推掉的: 这次不再问，照旧推掉。他一定会认的也不用问
     if (eff < c.demand && !A.short && Eng.freeOn(S) && (S.doneHabit || Eng.doneChance(S) >= 1)) A.short = 'done';
-    if (eff < c.demand && !A.short) { V.sheet = 'short'; return render(); }
+    if (eff < c.demand && !A.short) { peersAsk(); V.sheet = 'short'; return render(); }     // 要交代了: 可能甩给同门，先把他们的回话要来
     if (S.ai.unlocked && A.thesis > 0 && !Eng.blocked(S) && A.aiThesis == null && thesisBehind()) { V.sheet = 'aiThesis'; return render(); }
     if (A.thesis > 0 && Eng.blocked(S) && !S.unblockMethod && !A.unblock) { V.sheet = 'unblock'; return render(); }
     // 甩锅: 确认之后先问他接不接
@@ -1076,7 +1092,7 @@
       cardNext = true; startTurn();
     },
     opt(d) { pickOpt(+d.i, null); },
-    inc(d) { A[d.k] += 1; A.short = A.unblock = A.aiThesis = A.dumpManner = A.dumpSaid = null; A.aiLab = false; restAsk(); redock(); },
+    inc(d) { A[d.k] += 1; A.short = A.unblock = A.aiThesis = A.dumpManner = A.dumpSaid = null; A.aiLab = false; restAsk(); if (d.k === 'help') peersAsk(); redock(); },
     funPick(d) {
       const F = C.free.acts, a = F[d.k]; if (!a || !A) return;
       const used = A.funPick.reduce((n, k) => n + (F[k].cost || 1), 0), i = A.funPick.lastIndexOf(d.k);

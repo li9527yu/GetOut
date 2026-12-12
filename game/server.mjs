@@ -162,7 +162,7 @@ echo 是余波：下一周会有人因为这句话再说一句，40 字以内。
 只写输入里真发生过的事，不编造；数字可以用，但不要罗列。「上学期的总结」只用来看出变化（比上学期好了还是更糟），不要照抄。`,
   },
   peers: {
-    strong: true, corpus: true,
+    strong: false, corpus: true,                 // 2026-12 对比过 pro 和 flash：flash 写得不差、更守格式、快一倍多，换成 flash 省钱
     shape: '只输出一个 JSON 对象，不要输出别的内容。格式：{"师兄":{"onDump":"……","onRefuse":"……","onHelp":"……","ifBreak":{"state":"发疯|退学|附体","scene":"……"}},"同级":{"onDump":"……","onRefuse":"……","onHelp":"……"}}',
     system: WORLD + `
 任务：为每个状态是「正常」的同门各写三句话，每句 25 字以内。键用同门的「位置」（小导、师兄、同级、师弟）。
@@ -308,11 +308,21 @@ async function chat(body, outer) {
 // 真实语料: corpus.json 里是网上公开的原话。每次调用抽几条放进提示词，让模型学语感。训人的话（harsh）不抽
 let CORPUS = [];
 try { CORPUS = JSON.parse(fs.readFileSync(path.join(ROOT, 'corpus.json'), 'utf8')).语料; } catch (e) { console.error('[语料] corpus.json 读不到，不用语料'); }
+// 抽哪几句按北京时间的日期定，一天之内所有调用都一样。这样整段系统提示词每天只变一次，模型服务商的前缀缓存能整段命中，
+// 以前每次随机抽，语料和它后面的格式说明永远算「没命中」，要按全价付
+let corpusDay = '', corpusText = '';
 function corpusHint(slot) {
   if (!CORPUS.length || !SLOTS[slot].corpus) return '';
-  const take = (who, n) => CORPUS.filter((x) => x.who === who).sort(() => Math.random() - 0.5).slice(0, n).map((x) => '「' + x.text + '」').join('');
-  return '\n下面是真实的研究生和导师在网上贴出来的原话，只用来学语感和句式，不要照抄，也不要搬里面的具体事：\n导师：' + take('导师', 5) + '\n学生和同门：' + take('学生', 2) + take('同门', 3)
-    + '\n真实的导师说话可以很冲，照着这个劲儿写。脏话写成「**」。';
+  const day = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  if (day !== corpusDay) {
+    let h = 2166136261; for (const ch of day) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    const rand = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+    const take = (who, n) => { const a = CORPUS.filter((x) => x.who === who); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, n).map((x) => '「' + x.text + '」').join(''); };
+    corpusDay = day;
+    corpusText = '\n下面是真实的研究生和导师在网上贴出来的原话，只用来学语感和句式，不要照抄，也不要搬里面的具体事：\n导师：' + take('导师', 5) + '\n学生和同门：' + take('学生', 2) + take('同门', 3)
+      + '\n真实的导师说话可以很冲，照着这个劲儿写。脏话写成「**」。';
+  }
+  return corpusText;
 }
 // 玩家投稿的原话: 只存下来，不自动进提示词。看过、挑过之后再手工并进 corpus.json
 const QUOTES = path.join(ROOT, 'quotes.jsonl'), quoteHits = {};
@@ -332,9 +342,18 @@ function saveQuote(ip, body) {
 const log = (ev, f) => process.stdout.write(JSON.stringify(Object.assign({ t: new Date().toISOString(), ev }, f || {})) + '\n');
 const STATS = { start: Date.now(), slots: {}, rejects: {}, errors: 0, quotes: 0, pages: 0 };
 function count(slot, ok, ms, aborted, usage) {
-  const x = (STATS.slots[slot] = STATS.slots[slot] || { n: 0, ok: 0, aborted: 0, ms: 0, slow: 0, in: 0, out: 0 });
+  const x = (STATS.slots[slot] = STATS.slots[slot] || { n: 0, ok: 0, aborted: 0, ms: 0, slow: 0, in: 0, hit: 0, out: 0 });
   x.n += 1; if (ok) x.ok += 1; if (aborted) x.aborted += 1; x.ms += ms; if (ms > 7000) x.slow += 1;
-  if (usage) { x.in += usage.prompt_tokens || 0; x.out += usage.completion_tokens || 0; }
+  if (usage) { x.in += usage.prompt_tokens || 0; x.hit += usage.prompt_cache_hit_tokens || 0; x.out += usage.completion_tokens || 0; }
+}
+
+// 一局里不变的字段放最前面: 同一个玩家下一周再调同一个接入点时，系统提示词后面接着的这一段也一样，能多命中一截缓存
+const STABLE_FIRST = ['导师', '专业背景'];
+function stableFirst(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p) || !STABLE_FIRST.some((k) => k in p)) return p;
+  const o = {};
+  STABLE_FIRST.forEach((k) => { if (k in p) o[k] = p[k]; });
+  return Object.assign(o, p);
 }
 
 async function ask(slot, payload, signal, meta) {
@@ -344,7 +363,7 @@ async function ask(slot, payload, signal, meta) {
     model: def.strong ? MODEL_STRONG : MODEL, temperature: 1.0, max_tokens: 900,
     ...NO_THINK,                                 // 要的是快，不要深度思考
     response_format: { type: 'json_object' },
-    messages: [{ role: 'system', content: def.system + corpusHint(slot) + '\n' + def.shape }, { role: 'user', content: JSON.stringify(payload) }],
+    messages: [{ role: 'system', content: def.system + corpusHint(slot) + '\n' + def.shape }, { role: 'user', content: JSON.stringify(stableFirst(payload)) }],
   }, signal);
   if (meta && j && j.usage) meta.usage = j.usage;
   const text = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
@@ -422,7 +441,7 @@ async function handle(req, res) {
     const local = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(sock) && !req.headers['x-forwarded-for'];
     if (!local && !(ADMIN_TOKEN && url.searchParams.get('token') === ADMIN_TOKEN)) return send(res, 404, 'not found', 'text/plain');
     const slots = {}; let total = 0, okAll = 0;
-    for (const k of Object.keys(STATS.slots)) { const x = STATS.slots[k]; total += x.n; okAll += x.ok; slots[k] = { 调用: x.n, 成功: x.ok, 玩家没等: x.aborted, 超过7秒: x.slow, 平均毫秒: x.n ? Math.round(x.ms / x.n) : 0, 输入token: x.in, 输出token: x.out }; }
+    for (const k of Object.keys(STATS.slots)) { const x = STATS.slots[k]; total += x.n; okAll += x.ok; slots[k] = { 调用: x.n, 成功: x.ok, 玩家没等: x.aborted, 超过7秒: x.slow, 平均毫秒: x.n ? Math.round(x.ms / x.n) : 0, 输入token: x.in, 其中命中缓存: x.hit, 输出token: x.out }; }
     return send(res, 200, JSON.stringify({ 启动于: new Date(STATS.start).toISOString(), 运行小时: +((Date.now() - STATS.start) / 3600000).toFixed(2), 模型可用: healthy, 今天已调用: dayCount, 每日上限: LIMIT.daily,
       正在跑的请求: runningAll, 活跃地址数: buckets.size, 模型调用总数: total, 成功率: total ? +(okAll / total).toFixed(3) : null, 各接入点: slots, 被拒绝: STATS.rejects, 出错次数: STATS.errors, 投稿数: STATS.quotes, 首页打开次数: STATS.pages,
       内存MB: Math.round(process.memoryUsage().rss / 1048576) }, null, 1));
@@ -446,7 +465,7 @@ async function handle(req, res) {
     try {
       const result = await ask(body.slot, body.payload, ctl.signal, meta), ms = Date.now() - t0, aborted = ctl.signal.aborted;
       count(body.slot, !!result, ms, aborted, meta.usage);
-      log('llm', { ip, slot: body.slot, ok: !!result, ms, aborted, in: meta.usage && meta.usage.prompt_tokens, out: meta.usage && meta.usage.completion_tokens });
+      log('llm', { ip, slot: body.slot, ok: !!result, ms, aborted, in: meta.usage && meta.usage.prompt_tokens, hit: meta.usage && meta.usage.prompt_cache_hit_tokens, out: meta.usage && meta.usage.completion_tokens });
       return send(res, 200, JSON.stringify({ result }));
     }
     finally { res.off('close', gone); runningAll -= 1; const n = (running.get(ip) || 1) - 1; if (n > 0) running.set(ip, n); else running.delete(ip); }

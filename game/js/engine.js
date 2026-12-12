@@ -1373,7 +1373,7 @@
       这周派的活: (s.cur && s.cur.tasks) || [],
       组里的情况: (() => { const gone = s.peers.filter((p) => p.state !== '正常'); const tense = normalPeers(s).filter((p) => p.pressure >= 60);
         return (gone.length ? gone.map((p) => p.name + p.state).join('、') + '。' : '同门都还在。') + (tense.length ? tense.map((p) => p.name).join('、') + '最近快撑不住了。' : '') + (s.stats.evil >= 3 ? '全组都在防着萝卜。' : ''); })(),
-      导师最近说过的话: (s.mentorSaid || []).slice(-4),
+      导师最近说过的话: (s.mentorSaid || []).slice(-2),          // 提示词只要上一周说过的，多发也是白付钱
       // 已经不在组里的同门只留名字和下场；没有的项不写，省输入
       同门: s.peers.map((p) => (p.state !== '正常' && p.state !== '附体' ? { 位置: p.slot, 名字: p.name, 状态: p.state }
         : Object.assign({ 位置: p.slot, 名字: p.name, 人设: p.persona, 压力: band(p.pressure, 50, 75), 和萝卜的关系: band(p.rel, 30, 60) },
